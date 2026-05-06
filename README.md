@@ -1,156 +1,268 @@
-# Lab 20: Multi-Agent Research System Starter
+# Multi-Agent Research Lab
 
-Starter repo cho bài lab **Multi-Agent Systems**: xây dựng hệ thống nghiên cứu gồm **Supervisor + Researcher + Analyst + Writer** và benchmark với single-agent baseline.
+A production-grade multi-agent research system built with LangGraph. Implements a supervisor-controlled workflow where specialized agents (Researcher → Analyst → Writer) collaborate to produce cited research outputs, benchmarked against a single-agent baseline.
 
-> Mục tiêu của repo này là cung cấp **production-grade skeleton** để học viên phát triển code cá nhân. Các phần logic quan trọng được để ở dạng `TODO` để học viên tự triển khai.
+## Quick Start (From Scratch)
 
-## Learning outcomes
+### Prerequisites
 
-Sau 2 giờ lab, học viên cần có thể:
+- Python >= 3.11
+- [uv](https://github.com/astral-sh/uv) (recommended) or pip
+- OpenAI API key (for OpenAI provider)
+- OR a local LLM endpoint (Ollama, LM Studio, etc.)
 
-1. Thiết kế role rõ ràng cho nhiều agent.
-2. Xây dựng shared state đủ thông tin cho handoff.
-3. Thêm guardrail tối thiểu: max iterations, timeout, retry/fallback, validation.
-4. Trace được luồng chạy và giải thích agent nào làm gì.
-5. Benchmark single-agent vs multi-agent theo quality, latency, cost.
+### 1. Clone & Install
 
-## Architecture mục tiêu
+```bash
+git clone https://github.com/NAT23042004/phase2-day5-multi-agent-lab.git
+cd phase2-day5-multi-agent-lab
 
-```text
-User Query
-   |
-   v
-Supervisor / Router
-   |------> Researcher Agent  -> research_notes
-   |------> Analyst Agent     -> analysis_notes
-   |------> Writer Agent      -> final_answer
-   |
-   v
-Trace + Benchmark Report
+# Install project with all dependencies (dev + llm extras)
+uv sync --all-extras
 ```
 
-## Cấu trúc repo
+### 2. Configure Environment
 
-```text
+```bash
+# Copy example env (if .env.example exists) or create .env directly
+cp .env.example .env  # (optional)
+
+# Edit .env and add your API keys
+nano .env  # or use your editor
+```
+
+Required `.env` variables:
+
+```bash
+# Required for OpenAI provider
+OPENAI_API_KEY=sk-proj-...
+
+# Required for web search in Researcher agent
+TAVILY_API_KEY=tvly-...
+
+# Optional: LangSmith/Langfuse tracing
+LANGSMITH_API_KEY=lsv2_...
+LANGSMITH_TRACING=true
+LANGFUSE_PUBLIC_KEY=...
+LANGFUSE_SECRET_KEY=...
+```
+
+### 3. Verify Installation
+
+```bash
+# Run lint, typecheck, and tests
+make lint        # Ruff linting (should pass)
+make typecheck   # MyPy type checking (should pass)
+make test        # Pytest (4 tests should pass)
+```
+
+### 4. Run the System
+
+**Single-Agent Baseline:**
+```bash
+uv run python -m multi_agent_research_lab.cli baseline \
+  --query "What is Retrieval-Augmented Generation (RAG)?" \
+  --provider openai
+```
+
+**Multi-Agent Workflow:**
+```bash
+uv run python -m multi_agent_research_lab.cli multi-agent \
+  --query "What is Retrieval-Augmented Generation (RAG)?" \
+  --provider openai
+```
+
+**With Local LLM (e.g., Ollama):**
+```bash
+uv run python -m multi_agent_research_lab.cli multi-agent \
+  --query "Your question here" \
+  --provider local \
+  --base-url "http://localhost:11434/v1"
+```
+
+### 5. Run Benchmark
+
+```bash
+# Generate benchmark report comparing baseline vs multi-agent
+uv run python -c "
+from multi_agent_research_lab.evaluation.benchmark import run_benchmark
+from multi_agent_research_lab.evaluation.report import render_markdown_report
+from multi_agent_research_lab.core.state import ResearchState
+from multi_agent_research_lab.core.schemas import ResearchQuery, AgentName, AgentResult
+from multi_agent_research_lab.services.llm_client import LLMClient, LLMProvider
+from multi_agent_research_lab.graph.workflow import MultiAgentWorkflow
+
+query = 'What is RAG?'
+
+# Baseline
+state = ResearchState(request=ResearchQuery(query=query))
+llm = LLMClient(model='gpt-4o-mini', temperature=0.2, provider=LLMProvider('openai'))
+response = llm.complete(system_prompt='Answer concisely.', user_prompt=query)
+state.final_answer = response.content
+state.agent_results.append(AgentResult(agent=AgentName.BASELINE, content=response.content, metadata={'input_tokens': response.input_tokens, 'output_tokens': response.output_tokens}))
+
+_, baseline_metrics = run_benchmark('baseline', query, lambda q: state)
+
+# Multi-agent
+workflow = MultiAgentWorkflow(provider='openai')
+_, multi_metrics = run_benchmark('multi-agent', query, lambda q: workflow.run(ResearchState(request=ResearchQuery(query=q))))
+
+# Report
+report = render_markdown_report([baseline_metrics, multi_metrics])
+with open('reports/benchmark_report.md', 'w') as f:
+    f.write(report)
+print('Report saved to reports/benchmark_report.md')
+"
+```
+
+---
+
+## Project Structure
+
+```
 .
 ├── src/multi_agent_research_lab/
-│   ├── agents/              # Agent interfaces + skeletons
-│   ├── core/                # Config, state, schemas, errors
-│   ├── graph/               # LangGraph workflow skeleton
-│   ├── services/            # LLM, search, storage clients
-│   ├── evaluation/          # Benchmark/evaluation skeleton
-│   ├── observability/       # Logging/tracing hooks
-│   └── cli.py               # CLI entrypoint
-├── configs/                 # YAML configs for lab variants
-├── docs/                    # Lab guide, rubric, design notes
-├── tests/                   # Unit tests for skeleton behavior
-├── notebooks/               # Optional notebook entrypoint
-├── scripts/                 # Helper scripts
-├── .env.example             # Environment variables template
-├── pyproject.toml           # Python project config
-├── Dockerfile               # Containerized dev/runtime
-└── Makefile                 # Common commands
+│   ├── agents/              # Agent implementations
+│   │   ├── base.py          # Abstract BaseAgent class
+│   │   ├── supervisor.py    # Routes to next agent
+│   │   ├── researcher.py    # Searches web, creates research notes
+│   │   ├── analyst.py       # Analyzes research, extracts insights
+│   │   ├── writer.py        # Synthesizes final answer with citations
+│   │   └── critic.py        # (Optional) Reviews outputs
+│   ├── core/                # Shared utilities
+│   │   ├── config.py        # Pydantic Settings
+│   │   ├── state.py         # ResearchState (shared state)
+│   │   ├── schemas.py       # Pydantic models (AgentResult, SourceDocument, etc.)
+│   │   └── errors.py        # Custom exceptions
+│   ├── graph/               # LangGraph workflow
+│   │   └── workflow.py      # MultiAgentWorkflow builder
+│   ├── services/            # External service clients
+│   │   ├── llm_client.py    # OpenAI/Local LLM client
+│   │   └── search_client.py # Tavily web search
+│   ├── evaluation/          # Benchmarking
+│   │   ├── benchmark.py     # run_benchmark(), metrics calculation
+│   │   └── report.py        # Markdown report rendering
+│   ├── observability/       # Tracing
+│   │   ├── logging.py       # Logging config
+│   │   └── tracing.py       # LangSmith/Langfuse integration
+│   └── cli.py              # Typer CLI entrypoint
+├── tests/                   # Unit tests
+├── reports/                 # Benchmark outputs
+│   └── benchmark_report.md
+├── notebooks/               # Jupyter demo
+│   └── demo.ipynb
+├── Makefile                 # Common commands (lint, test, typecheck)
+├── pyproject.toml          # Project config + dependencies
+└── .env                    # Your API keys (gitignored)
 ```
 
-## Quickstart
+---
 
-### 1. Tạo môi trường
+## Architecture
+
+```
+User Query
+    |
+    v
+Supervisor (routes based on state completeness)
+    |
+    ├──→ Researcher Agent  → populates state.sources + state.research_notes
+    ├──→ Analyst Agent     → populates state.analysis_notes
+    └──→ Writer Agent      → populates state.final_answer (with citations)
+    |
+    v
+Benchmark Report (latency, cost, quality, citation coverage)
+```
+
+**Flow:** Supervisor checks state → routes to next agent → agent updates state → loops until `state.final_answer` is set or `max_iterations` reached.
+
+---
+
+## Development Workflow
+
+### Make Commands
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
-pip install -e "[dev]"
-cp .env.example .env
+make lint          # Run Ruff linter
+make format        # Auto-format code with Ruff
+make typecheck     # Run MyPy type checking
+make test          # Run Pytest suite
+make install       # Sync dependencies (uv sync --all-extras)
+make run-baseline  # Quick baseline run with default query
+make run-multi     # Quick multi-agent run with default query
+make clean         # Remove cache directories
 ```
 
-### 2. Cấu hình API keys
+### Adding a New Agent
 
-Mở `.env` và điền key cần thiết.
+1. Create `src/multi_agent_research_lab/agents/your_agent.py`:
 
-```bash
-OPENAI_API_KEY=...
-# optional
-LANGSMITH_API_KEY=...
-TAVILY_API_KEY=...
+```python
+from multi_agent_research_lab.agents.base import BaseAgent
+from multi_agent_research_lab.core.state import ResearchState
+
+class YourAgent(BaseAgent):
+    name = "your_agent"
+
+    def run(self, state: ResearchState) -> ResearchState:
+        # Your logic here
+        return state
 ```
 
-### 3. Chạy smoke test
+2. Register in `src/multi_agent_research_lab/agents/__init__.py`
+3. Add node + edge in `src/multi_agent_research_lab/graph/workflow.py`
+4. Update supervisor routing in `supervisor.py`
 
-```bash
-make test
-python -m multi_agent_research_lab.cli --help
-```
+---
 
-### 4. Chạy baseline skeleton
+## Configuration
 
-```bash
-python -m multi_agent_research_lab.cli baseline \
-  --query "Research GraphRAG state-of-the-art and write a 500-word summary"
-```
+Edit `src/multi_agent_research_lab/core/config.py` or `.env`:
 
-Lệnh này chỉ chạy khung baseline tối giản. Học viên cần tự triển khai logic LLM thực tế trong `src/multi_agent_research_lab/services/llm_client.py`.
+| Variable | Default | Description |
+|---|---|---|
+| `OPENAI_API_KEY` | - | Your OpenAI API key |
+| `TAVILY_API_KEY` | - | Tavily search API key |
+| `LOG_LEVEL` | `INFO` | Logging level |
+| `MAX_ITERATIONS` | `6` | Max supervisor loops |
+| `TIMEOUT_SECONDS` | `60` | Workflow timeout |
 
-### 5. Chạy multi-agent skeleton
+---
 
-```bash
-python -m multi_agent_research_lab.cli multi-agent \
-  --query "Research GraphRAG state-of-the-art and write a 500-word summary"
-```
+## Troubleshooting
 
-Mặc định lệnh sẽ báo các `TODO` cần làm. Đây là chủ đích của starter repo.
+**`ModuleNotFoundError: No module named 'pydantic'`**
+→ Run `uv sync --all-extras` to install all dependencies.
 
-## Milestones trong 2 giờ lab
+**`ModuleNotFoundError: No module named 'tavily'`**
+→ Ensure `tavily-python` is in `pyproject.toml` under `[project.optional-dependencies] ll m`, then re-run `uv sync --all-extras`.
 
-| Thời lượng | Milestone | File gợi ý |
-|---:|---|---|
-| 0-15' | Setup, chạy baseline skeleton | `cli.py`, `services/llm_client.py` |
-| 15-45' | Build Supervisor / router | `agents/supervisor.py`, `graph/workflow.py` |
-| 45-75' | Thêm Researcher, Analyst, Writer | `agents/*.py`, `core/state.py` |
-| 75-95' | Trace + benchmark single vs multi | `observability/tracing.py`, `evaluation/benchmark.py` |
-| 95-115' | Peer review theo rubric | `docs/peer_review_rubric.md` |
-| 115-120' | Exit ticket | `docs/lab_guide.md` |
+**`AttributeError: 'dict' object has no attribute 'model_dump_json'`**
+→ Fixed in `workflow.py` — ensures `ResearchState` object is returned, not raw dict.
 
-## Quy ước production trong repo
+**Tests fail with import errors**
+→ Ensure you run via `uv run pytest` or activate the virtual environment first.
 
-- Tách rõ `agents`, `services`, `core`, `graph`, `evaluation`, `observability`.
-- Không hard-code API key trong code.
-- Tất cả input/output chính dùng Pydantic schema.
-- Có type hints, linting, formatting, unit test tối thiểu.
-- Có logging/tracing hook ngay từ đầu.
-- Không để agent chạy vô hạn: dùng `max_iterations`, `timeout_seconds`.
-- Có benchmark report thay vì chỉ demo output đẹp.
+**Slow dependency installation**
+→ `uv` is significantly faster than `pip`. Ensure you're using `uv sync` not `pip install`.
 
-## TODO chính cho học viên
+---
 
-Tìm trong code các marker:
+## Contributing
 
-```bash
-grep -R "TODO(student)" -n src tests docs
-```
+1. Create a branch: `git checkout -b your-feature`
+2. Make small, clear commits
+3. Ensure `.env` is NOT committed (already in `.gitignore`)
+4. Run `make lint`, `make typecheck`, `make test` before submitting
+5. Write benchmark report to `reports/benchmark_report.md`
 
-Các phần học viên cần tự làm:
+See `CONTRIBUTING.md` for detailed guidelines.
 
-1. Implement LLM client.
-2. Implement web/search client hoặc mock search source.
-3. Implement routing decision trong Supervisor.
-4. Implement từng worker agent.
-5. Build LangGraph workflow.
-6. Thêm tracing provider thật: LangSmith, Langfuse hoặc OpenTelemetry.
-7. Viết benchmark report.
-
-## Deliverables
-
-Học viên nộp:
-
-1. GitHub repo cá nhân.
-2. Screenshot trace hoặc link trace.
-3. `reports/benchmark_report.md` so sánh single vs multi-agent.
-4. Một đoạn giải thích failure mode và cách fix.
+---
 
 ## References
 
-- Anthropic: Building effective agents — https://www.anthropic.com/engineering/building-effective-agents
-- OpenAI Agents SDK orchestration/handoffs — https://developers.openai.com/api/docs/guides/agents/orchestration
-- LangGraph concepts — https://langchain-ai.github.io/langgraph/concepts/
-- LangSmith tracing — https://docs.smith.langchain.com/
-- Langfuse tracing — https://langfuse.com/docs
+- [Building Effective Agents (Anthropic)](https://www.anthropic.com/engineering/building-effective-agents)
+- [LangGraph Concepts](https://langchain-ai.github.io/langgraph/concepts/)
+- [LangSmith Tracing](https://docs.smith.langchain.com/)
+- [Langfuse Tracing](https://langfuse.com/docs)
