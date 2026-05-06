@@ -84,36 +84,12 @@ uv run python -m multi_agent_research_lab.cli multi-agent \
 
 ```bash
 # Generate benchmark report comparing baseline vs multi-agent
-uv run python -c "
-from multi_agent_research_lab.evaluation.benchmark import run_benchmark
-from multi_agent_research_lab.evaluation.report import render_markdown_report
-from multi_agent_research_lab.core.state import ResearchState
-from multi_agent_research_lab.core.schemas import ResearchQuery, AgentName, AgentResult
-from multi_agent_research_lab.services.llm_client import LLMClient, LLMProvider
-from multi_agent_research_lab.graph.workflow import MultiAgentWorkflow
-
-query = 'What is RAG?'
-
-# Baseline
-state = ResearchState(request=ResearchQuery(query=query))
-llm = LLMClient(model='gpt-4o-mini', temperature=0.2, provider=LLMProvider('openai'))
-response = llm.complete(system_prompt='Answer concisely.', user_prompt=query)
-state.final_answer = response.content
-state.agent_results.append(AgentResult(agent=AgentName.BASELINE, content=response.content, metadata={'input_tokens': response.input_tokens, 'output_tokens': response.output_tokens}))
-
-_, baseline_metrics = run_benchmark('baseline', query, lambda q: state)
-
-# Multi-agent
-workflow = MultiAgentWorkflow(provider='openai')
-_, multi_metrics = run_benchmark('multi-agent', query, lambda q: workflow.run(ResearchState(request=ResearchQuery(query=q))))
-
-# Report
-report = render_markdown_report([baseline_metrics, multi_metrics])
-with open('reports/benchmark_report.md', 'w') as f:
-    f.write(report)
-print('Report saved to reports/benchmark_report.md')
-"
+uv run python scripts/run_benchmark.py
 ```
+
+This runs both baseline and multi-agent approaches, then generates `reports/benchmark_report.md` with latency, cost, quality, and citation coverage metrics.
+
+To customize the query, edit `scripts/run_benchmark.py` and modify the `query` variable.
 
 ---
 
