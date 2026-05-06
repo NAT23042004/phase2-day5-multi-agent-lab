@@ -11,6 +11,10 @@ from multi_agent_research_lab.agents import (
     WriterAgent,
 )
 from multi_agent_research_lab.core.state import ResearchState
+from multi_agent_research_lab.observability.tracing import (
+    configure_langsmith,
+    get_langfuse_callbacks,
+)
 
 
 class MultiAgentWorkflow:
@@ -53,9 +57,15 @@ class MultiAgentWorkflow:
 
     def run(self, state: ResearchState) -> ResearchState:
         """Execute the graph and return final state."""
+        configure_langsmith()
+
         if self._graph is None:
             self.build()
-        result = self._graph.invoke(state)
+
+        callbacks = get_langfuse_callbacks()
+        config = {"callbacks": callbacks} if callbacks else {}
+
+        result = self._graph.invoke(state, config)
         if isinstance(result, dict):
             return ResearchState(**result)
         return result  # type: ignore[no-any-return]

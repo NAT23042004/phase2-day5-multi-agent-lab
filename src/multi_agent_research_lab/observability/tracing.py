@@ -1,14 +1,14 @@
-"""Tracing hooks.
+"""Tracing hooks for LangSmith and Langfuse.
 
-Supports LangSmith, Langfuse, or simple JSON traces.
+LangSmith: Works automatically with LangGraph when LANGSMITH_API_KEY and
+LANGSMITH_TRACING=true are set in .env.
+
+Langfuse: Requires langfuse package and callback handler passed to graph.invoke().
+
+This module provides helpers to get the appropriate callbacks.
 """
 
-import json
 import logging
-from collections.abc import Iterator
-from contextlib import contextmanager
-from pathlib import Path
-from time import perf_counter
 from typing import Any
 
 from multi_agent_research_lab.core.config import get_settings
@@ -16,45 +16,41 @@ from multi_agent_research_lab.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 
-@contextmanager
-def trace_span(name: str, attributes: dict[str, Any] | None = None) -> Iterator[dict[str, Any]]:
-    """Trace a span using configured provider (LangSmith, Langfuse, or JSON)."""
+def get_langfuse_callbacks() -> list[Any]:
+    """Return Langfuse callback handlers for LangGraph/LangChain."""
     settings = get_settings()
-    started = perf_counter()
-    span: dict[str, Any] = {"name": name, "attributes": attributes or {}, "duration_seconds": None}
+    callbacks: list[Any] = []
 
+    if settings.langfuse_public_key and settings.langfuse_secret_key:
+        try:
+            from langfuse import Langfuse
+
+            langfuse_client = Langfuse(
+                public_key=settings.langfuse_public_key,
+                secret_key=settings.langfuse_secret_key,
+                host=settings.langfuse_host,
+            )
+            callbacks.append(langfuse_client)
+            logger.info("Langfuse tracing enabled")
+        except ImportError:
+            logger.warning("langfuse package not installed. Run: uv add langfuse")
+
+    return callbacks
+
+
+def configure_langsmith() -> None:
+    """Configure LangSmith tracing (called automatically by LangGraph).
+
+    Ensure these env vars are set in .env:
+    - LANGSMITH_API_KEY
+    - LANGSMITH_TRACING=true
+    - LANGSMITH_PROJECT (optional, defaults to multi-agent-research-lab)
+    """
+    settings = get_settings()
     if settings.langsmith_api_key:
-        span = _langsmith_span(name, attributes or {})
-    elif getattr(settings, "langfuse_public_key", None):
-        span = _langfuse_span(name, attributes or {})
+        import os
 
-    yield span
-
-    span["duration_seconds"] = perf_counter() - started
-    _export_json(span)
-
-
-def _langsmith_span(name: str, attributes: dict[str, Any]) -> dict[str, Any]:
-    """Trace using LangSmith."""
-    try:
-        import langsmith
-
-        settings = get_settings()
-        langsmith.Client(api_key=settings.langsmith_api_key)
-        return {"name": name, "attributes": attributes}
-    except ImportError:
-        logger.warning("LangSmith not installed. Run: pip install langsmith")
-        return {"name": name, "attributes": attributes}
-
-
-def _langfuse_span(name: str, attributes: dict[str, Any]) -> dict[str, Any]:
-    """Trace using Langfuse."""
-    return {"name": name, "attributes": attributes}
-
-
-def _export_json(span: dict[str, Any]) -> None:
-    """Export trace to JSON file."""
-    traces_dir = Path("reports/traces")
-    traces_dir.mkdir(parents=True, exist_ok=True)
-    path = traces_dir / f"trace_{int(perf_counter())}.json"
-    path.write_text(json.dumps(span, indent=2), encoding="utf-8")
+        os.environ["LANGSMITH_API_KEY"] = settings.langsmith_api_key
+        os.environ["LANGSMITH_TRACING"] = "true"
+        os.environ["LANGSMITH_PROJECT"] = settings.langsmith_project
+        logger.info("LangSmith tracing configured for project: %s", settings.langsmith_project)
