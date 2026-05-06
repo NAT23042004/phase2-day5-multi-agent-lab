@@ -16,6 +16,10 @@ class ResearchState(BaseModel):
     request: ResearchQuery
     iteration: int = 0
     route_history: list[str] = Field(default_factory=list)
+    current_route: str | None = None
+
+    max_iterations: int = 6
+    timeout_seconds: int = 60
 
     sources: list[SourceDocument] = Field(default_factory=list)
     research_notes: str | None = None
@@ -25,8 +29,10 @@ class ResearchState(BaseModel):
     agent_results: list[AgentResult] = Field(default_factory=list)
     trace: list[dict[str, Any]] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+    critic_notes: str | None = None
 
     def record_route(self, route: str) -> None:
+        self.current_route = route
         self.route_history.append(route)
         self.iteration += 1
 
