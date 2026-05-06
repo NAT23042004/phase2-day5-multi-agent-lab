@@ -40,11 +40,102 @@ OPENAI_API_KEY=sk-proj-...
 # Required for web search in Researcher agent
 TAVILY_API_KEY=tvly-...
 
-# Optional: LangSmith/Langfuse tracing
+# Optional: LangSmith tracing (auto-traces LLM calls + agent spans)
 LANGSMITH_API_KEY=lsv2_...
 LANGSMITH_TRACING=true
+LANGSMITH_PROJECT=multi-agent-research-lab
+
+# Optional: Langfuse tracing (needs: uv add langfuse)
 LANGFUSE_PUBLIC_KEY=...
 LANGFUSE_SECRET_KEY=...
+LANGFUSE_HOST=https://cloud.langfuse.com
+```
+
+### 3. Verify Installation
+
+```bash
+# Run lint, typecheck, and tests
+make lint        # Ruff linting (should pass)
+make typecheck   # MyPy type checking (should pass)
+make test        # Pytest (4 tests should pass)
+```
+
+### 4. Run the System
+
+**Single-Agent Baseline:**
+```bash
+uv run python -m multi_agent_research_lab.cli baseline \
+  --query "What is Retrieval-Augmented Generation (RAG)?" \
+  --provider openai
+```
+
+**Multi-Agent Workflow:**
+```bash
+uv run python -m multi_agent_research_lab.cli multi-agent \
+  --query "What is Retrieval-Augmented Generation (RAG)?" \
+  --provider openai
+```
+
+**With Local LLM (e.g., Ollama):**
+```bash
+uv run python -m multi_agent_research_lab.cli multi-agent \
+  --query "Your question here" \
+  --provider local \
+  --base-url "http://localhost:11434/v1"
+```
+
+### 5. Run Benchmark
+
+```bash
+# Generate benchmark report comparing baseline vs multi-agent
+uv run python scripts/run_benchmark.py
+```
+
+This runs both baseline and multi-agent approaches, then generates `reports/benchmark_report.md` with latency, cost, quality, and citation coverage metrics.
+
+To customize the query, edit `scripts/run_benchmark.py` and modify the `query` variable.
+
+---
+
+## Tracing Setup
+
+### LangSmith Tracing (Recommended)
+
+LangSmith tracing works **automatically** when these env vars are set in `.env`:
+
+```bash
+LANGSMITH_API_KEY=lsv2_...
+LANGSMITH_TRACING=true
+LANGSMITH_PROJECT=multi-agent-research-lab
+```
+
+**What gets traced:**
+- Graph execution (supervisor → researcher → analyst → writer)
+- Each LLM API call (with model name, tokens, latency)
+- Per-agent spans (`supervisor_run`, `researcher_run`, `analyst_run`, `writer_run`)
+
+**View traces:**
+1. Go to https://smith.langchain.com/
+2. Select project: `multi-agent-research-lab`
+3. Run: `uv run python -m multi_agent_research_lab.cli multi-agent --query "test"`
+
+### Langfuse Tracing (Optional)
+
+1. Install: `uv add langfuse` (or `uv sync --all-extras`)
+2. Add to `.env`:
+   ```bash
+   LANGFUSE_PUBLIC_KEY=pk-lf-...
+   LANGFUSE_SECRET_KEY=sk-lf-...
+   LANGFUSE_HOST=https://cloud.langfuse.com
+   ```
+3. Traces appear at: https://cloud.langfuse.com/
+
+### Verifying Tracing Works
+
+Run the multi-agent workflow and check logs:
+```bash
+uv run python -m multi_agent_research_lab.cli multi-agent --query "What is RAG?"
+# Should see: "LangSmith tracing configured for project: multi-agent-research-lab"
 ```
 
 ### 3. Verify Installation
