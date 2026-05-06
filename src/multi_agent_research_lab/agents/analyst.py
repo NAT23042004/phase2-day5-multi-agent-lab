@@ -3,6 +3,7 @@
 from multi_agent_research_lab.agents.base import BaseAgent
 from multi_agent_research_lab.core.schemas import AgentName, AgentResult
 from multi_agent_research_lab.core.state import ResearchState
+from multi_agent_research_lab.observability.tracing import traceable
 from multi_agent_research_lab.services.llm_client import LLMClient, LLMProvider
 
 
@@ -23,6 +24,7 @@ class AnalystAgent(BaseAgent):
             base_url=base_url,
         )
 
+    @traceable("analyst_run")
     def run(self, state: ResearchState) -> ResearchState:
         """Populate `state.analysis_notes`."""
         source_titles = [s.title for s in state.sources] if state.sources else []

@@ -12,6 +12,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 
 from multi_agent_research_lab.core.config import get_settings
 from multi_agent_research_lab.core.errors import AgentExecutionError
+from multi_agent_research_lab.observability.tracing import trace_span
 
 
 class LLMProvider(StrEnum):
@@ -60,27 +61,28 @@ class LLMClient:
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     def complete(self, system_prompt: str, user_prompt: str) -> LLMResponse:
         """Return a model completion with retry logic."""
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                temperature=self.temperature,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-            )
-            content = response.choices[0].message.content or ""
-            input_tokens = response.usage.prompt_tokens if response.usage else None
-            output_tokens = response.usage.completion_tokens if response.usage else None
-            cost_usd = self._estimate_cost(input_tokens, output_tokens)
-            return LLMResponse(
-                content=content,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                cost_usd=cost_usd,
-            )
-        except openai.OpenAIError as exc:
-            raise AgentExecutionError(f"LLM call failed: {exc}") from exc
+        with trace_span("llm_complete", {"model": self.model}):
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    temperature=self.temperature,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                )
+                content = response.choices[0].message.content or ""
+                input_tokens = response.usage.prompt_tokens if response.usage else None
+                output_tokens = response.usage.completion_tokens if response.usage else None
+                cost_usd = self._estimate_cost(input_tokens, output_tokens)
+                return LLMResponse(
+                    content=content,
+                    input_tokens=input_tokens,
+                    output_tokens=output_tokens,
+                    cost_usd=cost_usd,
+                )
+            except openai.OpenAIError as exc:
+                raise AgentExecutionError(f"LLM call failed: {exc}") from exc
 
     def _estimate_cost(self, input_tokens: int | None, output_tokens: int | None) -> float | None:
         """Estimate cost (only for OpenAI API calls)."""

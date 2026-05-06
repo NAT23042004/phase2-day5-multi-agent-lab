@@ -2,6 +2,7 @@
 
 from multi_agent_research_lab.agents.base import BaseAgent
 from multi_agent_research_lab.core.state import ResearchState
+from multi_agent_research_lab.observability.tracing import traceable
 
 
 class SupervisorAgent(BaseAgent):
@@ -9,6 +10,7 @@ class SupervisorAgent(BaseAgent):
 
     name = "supervisor"
 
+    @traceable("supervisor_run")
     def run(self, state: ResearchState) -> ResearchState:
         """Update `state.route_history` with the next route."""
         if state.iteration >= state.max_iterations:

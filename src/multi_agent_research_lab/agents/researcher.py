@@ -5,6 +5,7 @@ from typing import Any
 from multi_agent_research_lab.agents.base import BaseAgent
 from multi_agent_research_lab.core.schemas import AgentName, AgentResult
 from multi_agent_research_lab.core.state import ResearchState
+from multi_agent_research_lab.observability.tracing import traceable
 from multi_agent_research_lab.services.llm_client import LLMClient, LLMProvider
 from multi_agent_research_lab.services.search_client import SearchClient
 
@@ -27,6 +28,7 @@ class ResearcherAgent(BaseAgent):
             base_url=base_url,
         )
 
+    @traceable("researcher_run")
     def run(self, state: ResearchState) -> ResearchState:
         """Populate `state.sources` and `state.research_notes`."""
         sources = self.search.search(state.request.query, state.request.max_sources)

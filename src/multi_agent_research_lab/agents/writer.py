@@ -5,6 +5,7 @@ from typing import Any
 from multi_agent_research_lab.agents.base import BaseAgent
 from multi_agent_research_lab.core.schemas import AgentName, AgentResult
 from multi_agent_research_lab.core.state import ResearchState
+from multi_agent_research_lab.observability.tracing import traceable
 from multi_agent_research_lab.services.llm_client import LLMClient, LLMProvider
 
 
@@ -25,6 +26,7 @@ class WriterAgent(BaseAgent):
             base_url=base_url,
         )
 
+    @traceable("writer_run")
     def run(self, state: ResearchState) -> ResearchState:
         """Populate `state.final_answer`."""
         citations = self._format_citations([s.model_dump() for s in state.sources])
